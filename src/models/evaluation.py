@@ -21,13 +21,16 @@ def coverage(recommended, catalogue):
     return len(set(recommended).intersection(catalogue)) / len(catalogue)
 
 
-def evaluate(model, validation, k=10):
+def evaluate(model, validation, k=10, observer=None):
     targets = validation.loc[validation.is_target].groupby("user_id").parent_asin.agg(set)
     metrics = {name: [] for name in ("warm", "cold", "all")}
     shown = {name: set() for name in metrics}
     for user, relevant in targets.items():
         group = "warm" if user in model.users else "cold"
-        ids = [r["parent_asin"] for r in model.recommend(user, k)]
+        results = model.recommend(user, k)
+        if observer is not None:
+            observer(group, results)
+        ids = [r["parent_asin"] for r in results]
         values = ranking_metrics(ids, relevant, k)
         for name in (group, "all"):
             metrics[name].append(values)

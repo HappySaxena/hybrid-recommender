@@ -1,7 +1,7 @@
 # Hybrid e-commerce recommender
 
 A personalized product recommendation portfolio using Amazon Reviews 2023,
-All_Beauty. Phase 2A compares popularity and sparse content recommendations.
+All_Beauty. Phase 2B compares item-item collaborative filtering with popularity and content.
 
 ## Progress
 
@@ -9,7 +9,8 @@ All_Beauty. Phase 2A compares popularity and sparse content recommendations.
 - [x] 1B. Download and explore reviews and metadata
 - [x] 1C. Prepare data and split globally by time
 - [x] 2A. Popularity, TF-IDF content recommendations and preliminary validation
-- [ ] 2B. Item-item collaborative filtering and BPR
+- [x] 2B. Sparse item-item collaborative filtering and validation grid
+- [ ] 2C. BPR matrix factorization
 - [ ] 3. Validation-tuned hybrid, cold starts and seen-item filtering
 - [ ] 4. Evaluation, warm/cold slices and experiments
 - [ ] 5. FastAPI backend
@@ -199,6 +200,86 @@ positive rating. No validation seeds or test interactions were used.
 Content reached 12,031 distinct parents versus 11 for popularity. Positive
 histories allow different rankings for warm users. Cold users receive identical
 lists and make up over 92% of evaluated users, limiting the overall gain.
+
+## Phase 2B item-item collaborative filtering
+
+After Phase 2A, run `python -m src.models.experiment_cf` in the project
+environment, then `python -m pytest -q`. Open the
+[item CF notebook](notebooks/04_item_collaborative_filtering.ipynb).
+The experiment checks the saved baselines against training history and
+re-evaluates them using the same validation targets. No test file is read.
+
+Use `from src.models import ItemCF` and
+`model = ItemCF.load("artifacts/item_cf.joblib")` for the selected model.
+The Phase 2A fit, recommend, save and load interfaces apply. To reproduce
+the selected configuration directly, use
+`ItemCF(top_k=50, min_support=2, shrinkage=10)`. The neighbour limit is
+independent of the requested recommendation count.
+
+The binary training CSR has 510,286 users, 90,369 products and 404,522
+distinct positive pairs from 404,707 positive reviews (99.999123% sparse).
+Rows and columns match the Phase 1C user and item indices. Only 20,724 users
+liked multiple products. Missing interactions remain unknown.
+
+For each block of 2,048 items, sparse multiplication counts common positive
+reviewers c. Drop self and low-support pairs, then score by
+`c / sqrt(n_i * n_j) * c / (c + shrinkage)`, where n counts positive users.
+Keep the highest scores per row, breaking ties by item ID. The pruned graph
+can be asymmetric. Of 75,088 unordered co-reviewed pairs, 72,425 had one
+shared reviewer. Requiring two leaves just 2,663 pairs before pruning.
+
+Sum neighbour scores across distinct liked products and exclude every seen
+item. Results with source `item_cf` come first. Fill shortages with unseen
+popularity results marked `popularity`. Their scores count users and should
+never be sorted together with cosine sums. `similar_products(parent_asin)`
+returns only retained neighbours, an empty list for isolated items and
+KeyError for unknown IDs. Titles are display-only for CF.
+
+### Validation comparison at K = 10
+
+The eight runs cross neighbour limits 5 and 50, minimum support 1 and 2,
+and shrinkage 0 and 10. Warm NDCG selects the configuration because all cold
+rankings coincide. Exact ties keep the first configuration in ascending order.
+
+| Limit | Support | Warm NDCG, shrinkage 0 | Warm NDCG, shrinkage 10 |
+|---:|---:|---:|---:|
+| 5 | 1 | 0.008720 | 0.008860 |
+| 5 | 2 | 0.010558 | 0.010496 |
+| 50 | 1 | 0.008121 | 0.008826 |
+| 50 | 2 | 0.010546 | 0.010590 |
+
+| Segment | Model | Precision | Recall | NDCG | Coverage |
+|---|---|---:|---:|---:|---:|
+| Warm | Popularity | 0.001420 | 0.013968 | 0.007278 | 0.0122% |
+| Warm | Content | 0.002509 | 0.023690 | 0.015974 | 13.3132% |
+| Warm | Item CF | 0.001894 | 0.017645 | 0.010590 | 0.7215% |
+| Cold | All three | 0.002142 | 0.021298 | 0.010800 | 0.0111% |
+| All | Popularity | 0.002088 | 0.020745 | 0.010534 | 0.0122% |
+| All | Content | 0.002170 | 0.021479 | 0.011191 | 13.3132% |
+| All | Item CF | 0.002123 | 0.021022 | 0.010784 | 0.7215% |
+
+| Item CF segment | Users | Full fallback | Partial fallback | Popularity slots |
+|---|---:|---:|---:|---:|
+| Warm | 2,112 | 79.45% | 11.93% | 88.38% |
+| Cold | 25,863 | 100% | 0% | 100% |
+| All | 27,975 | 98.45% | 0.90% | 99.12% |
+
+The selected graph has 5,311 directed edges and 89,021 products without
+neighbours. Warm ranking beats popularity but trails content under the
+snapshot assumption. Lowering support to one at limit 50 and shrinkage 10
+reduces warm fallback slots to 60.44% while lowering warm NDCG. These are
+validation comparisons, with no significance claim.
+
+### Local measurements and files
+
+The selected fit took 1.89 s excluding file I/O and evaluation. In-memory
+recommendation latency on the first 1,000 distinct target users per segment
+was 0.0095/0.0624 ms warm and 0.0057/0.0063 ms cold (median/p95, one pass).
+This includes fallback and excludes model load, network and API overhead.
+Timing varies by machine. Under artifacts/, item_cf.joblib (43,341,982 bytes)
+includes history and similarities. neighbours.npz (27,939 bytes) holds the
+compressed similarity CSR in item_idx order. cf_grid.csv, cf_validation.csv
+and cf_stats.json contain per-run scores, comparisons and measurements.
 
 ## Source and review checklist
 
