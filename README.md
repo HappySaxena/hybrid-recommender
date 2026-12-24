@@ -1,7 +1,7 @@
 # Hybrid e-commerce recommender
 
 A personalized product recommendation portfolio using Amazon Reviews 2023,
-All_Beauty. Phase 2B compares item-item collaborative filtering with popularity and content.
+All_Beauty. Phase 3 combines four models using validation-tuned rank fusion.
 
 ## Progress
 
@@ -10,8 +10,8 @@ All_Beauty. Phase 2B compares item-item collaborative filtering with popularity 
 - [x] 1C. Prepare data and split globally by time
 - [x] 2A. Popularity, TF-IDF content recommendations and preliminary validation
 - [x] 2B. Sparse item-item collaborative filtering and validation grid
-- [ ] 2C. BPR matrix factorization
-- [ ] 3. Validation-tuned hybrid, cold starts and seen-item filtering
+- [x] 2C. BPR matrix factorization
+- [x] 3. Validation-tuned hybrid, cold starts and seen-item filtering
 - [ ] 4. Evaluation, warm/cold slices and experiments
 - [ ] 5. FastAPI backend
 - [ ] 6. React frontend
@@ -280,6 +280,195 @@ Timing varies by machine. Under artifacts/, item_cf.joblib (43,341,982 bytes)
 includes history and similarities. neighbours.npz (27,939 bytes) holds the
 compressed similarity CSR in item_idx order. cf_grid.csv, cf_validation.csv
 and cf_stats.json contain per-run scores, comparisons and measurements.
+
+## Phase 2C Bayesian personalized ranking
+
+Run with Python 3.11 from the project root after Phase 2B.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m src.models.experiment_bpr
+```
+
+Open [the BPR notebook](notebooks/05_bpr_matrix_factorization.ipynb) with
+the project kernel. It compares the saved Phase 2B validation table against
+the three BPR runs. Regenerate both if training or validation data changes.
+Keep generated outputs and fitted user factors private.
+
+- `src/models/bpr.py` reuses the sorted IDs and maximum rating per training
+  pair from Popularity. Each epoch shuffles 404,522 unique positive pairs
+  and draws one uniformly sampled unobserved parent per pair. The sampler
+  maps random ranks to gaps in the sorted training CSR, skipping all reviews
+  including low ratings. A sampled alternative has unknown preference.
+  Users with no gaps are skipped. The largest observed history was 144
+  distinct products out of 90,369, so none were saturated here.
+- The model has two sparse-gradient embedding tables initialized from a
+  zero-mean normal distribution with standard deviation 0.01. The loss is
+  mean negative log-sigmoid of the positive minus sampled dot product plus
+  L2 on the three participating vectors. SparseAdam updates touched rows
+  without scanning the full embedding tables at every step.
+- `src/models/train_bpr.py` restores the best epoch by warm validation
+  NDCG@10 after four consecutive epochs without improvement. Without a
+  validation frame, fit runs the configured epoch count. The CLI starts at
+  64 dimensions, then compares 32 and 128. Defaults are batch size 1,024,
+  learning rate 0.001, L2 0.0001, seed 42, two CPU threads and 30 epochs
+  maximum. Use `--help` for overrides including `--dimensions 64` and
+  `--device cpu`. Auto uses CUDA with a working GPU and CUDA-enabled PyTorch.
+  Fixed seeds control initialization and sampling. Exact results may differ
+  across devices and library builds.
+- `BPR(BPRConfig(...)).fit(train, catalogue, products, validation)` supports
+  save and load. For trusted local artifacts use
+  `from src.models import BPR, BPRConfig`, then
+  `model = BPR.load("artifacts/bpr.joblib")`. Call `model.recommend(user_id)`
+  or `model.recommend_many(user_ids)`. The latter scores up to 128 users at
+  a time. No complete user-by-item score table is materialized.
+- All models use the same full target set and seen exclusions. BPR masks
+  items with no positive updates, including products seen only as sampled
+  alternatives. Unknown products have no candidate row. Of 2,388 warm
+  validation targets, 133 lack positive training history and remain in
+  the denominator. The 367 warm users without positives and all cold users
+  receive popularity. Results label the score source as bpr or popularity.
+  Users with factors can receive fewer than K results if candidates run out.
+
+The experiment writes bpr_epochs.csv (warm curves), bpr_validation.csv
+(all slices at each restored checkpoint), bpr_stats.json (configuration,
+parameter count and timings), and bpr.joblib (best dimension, CPU weights,
+mappings and training history). The checkpoint supports inference and does
+not contain optimizer state for resuming training.
+
+### BPR validation results
+
+CPU run with PyTorch 2.8.0. The NVIDIA driver reported the GPU unavailable,
+so CUDA execution remains unverified. Training seconds include sampling and
+updates. Fit seconds also include initialization, validation and restoration.
+
+| Factors | Best / run epochs | Warm NDCG@10 | Training s | Fit s |
+|---:|---:|---:|---:|---:|
+| 64 | 4 / 8 | 0.004801 | 65.63 | 114.30 |
+| 32 | 4 / 8 | 0.005289 | 45.90 | 87.12 |
+| 128 | 3 / 7 | 0.005099 | 73.34 | 115.30 |
+
+The selected 32-dimensional model has 19,220,960 parameters and a
+115,126,278-byte checkpoint. Positive updates reached 375,469 users and
+75,249 items. Single-request median/p95 latency for the first 1,000 target
+users per segment was 6.66/8.48 ms warm and 0.0207/0.0230 ms cold, in memory.
+
+| Segment | Model | Precision@10 | Recall@10 | NDCG@10 | Coverage@10 |
+|---|---|---:|---:|---:|---:|
+| Warm | Popularity | 0.001420 | 0.013968 | 0.007278 | 0.0122% |
+| Warm | Content | 0.002509 | 0.023690 | 0.015974 | 13.3132% |
+| Warm | Item CF | 0.001894 | 0.017645 | 0.010590 | 0.7215% |
+| Warm | BPR | 0.000947 | 0.009233 | 0.005289 | 0.7060% |
+| Cold | All four | 0.002142 | 0.021298 | 0.010800 | 0.0111% |
+| All | Popularity | 0.002088 | 0.020745 | 0.010534 | 0.0122% |
+| All | Content | 0.002170 | 0.021479 | 0.011191 | 13.3132% |
+| All | Item CF | 0.002123 | 0.021022 | 0.010784 | 0.7215% |
+| All | BPR | 0.002052 | 0.020387 | 0.010384 | 0.7060% |
+
+BPR trailed popularity on warm NDCG for every dimension. Of 2,112 warm
+users, 1,269 had exactly one liked product and only 476 had multiple likes.
+Limited history is a plausible contributor. In the 32-factor run, loss fell
+from 0.6833 at epoch four to 0.5706 at epoch eight while warm NDCG fell from
+0.005289 to 0.004742. The 25,863 cold users received identical popularity
+lists. Results reflect one seed and validation selection only.
+
+## Phase 3 — Hybrid recommendation engine
+
+Run from the root with trusted Phase 2 checkpoints from the same training
+split. Rebuild those checkpoints if preprocessing changes.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.recommender.experiment
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+The experiment reads validation.parquet and four local models. It writes
+artifacts/hybrid.json (ranking settings, latency and failure counts),
+hybrid_grid.csv (search) and hybrid_validation.csv (all metrics and slices).
+These files stay local. Inspect them in notebooks/06_hybrid_recommendation.ipynb.
+
+```python
+from src.recommender import Hybrid
+
+engine = Hybrid.load()
+popular = engine.recommend(None)
+seeded = engine.recommend(None, seeds=[engine.ids[0]])
+# For existing users pass the training user_id to engine.recommend(user_id).
+```
+
+### Retrieval and scoring
+
+Each model retrieves up to N unseen training-catalogue products independently.
+All reviewed products and supplied seeds are excluded. Ratings of at least
+four define likes. Eligible items without positive training feedback can
+match through text. Products outside this catalogue remain ineligible.
+Content requires a nonempty profile and positive cosine. CF uses native
+neighbours only. BPR masks inactive users and items. Only popularity supplies
+popularity evidence. A new user with usable seeds gets content and CF only,
+possibly fewer than K results. Otherwise new users receive popularity.
+
+Pass weights, method and pool to Hybrid.load to override the saved configuration.
+Weights must be finite, nonnegative and sum to one across the four sources.
+Active weights are rescaled to sum to one per request. If all available
+sources have zero configured weight, the serving engine shares weight equally
+across available sources. The removal experiments disable that rescue rule.
+
+- Min-max uses (score - minimum) / (maximum - minimum) within each native
+  list. A constant list, including a singleton, assigns one to every entry.
+- Weighted RRF uses weight / (60 + rank), with ranks starting at one.
+- Missing or nonfinite scores contribute zero. Duplicate parent IDs retain
+  their first native rank per source. Sum contributions across sources and
+  break ties by ascending parent ID. Results include raw scores keyed by
+  source, weighted contributions, final score and evidence-based explanations.
+
+### Validation at K = 10
+
+Search all positive integer allocations of eight weight units across four
+models. Select maximum warm NDCG, taking the first grid row on ties.
+Unseeded cold rankings are fixed. The winning RRF pool of 10 assigns
+12.5% popularity, 25% content, 50% item CF and 12.5% BPR.
+
+| Method | N per model | Equal NDCG | Tuned NDCG |
+|---|---:|---:|---:|
+| Min-max | 10 | .015324 | .018251 |
+| Min-max | 30 | .013683 | .017967 |
+| RRF | 10 | .014532 | .018938 |
+| RRF | 30 | .011936 | .018813 |
+
+Coverage is the fraction of eligible IDs shown. Diversity averages within-list
+pairwise TF-IDF cosine distance across users with at least two nonempty vectors.
+Accuracy is macro averaged over users with eligible validation targets.
+
+| Segment | Model | Precision | Recall | NDCG | Coverage | Diversity |
+|---|---|---:|---:|---:|---:|---:|
+| Warm | Popularity | .001420 | .013968 | .007278 | .000122 | .989054 |
+| Warm | Content | .002509 | .023690 | .015974 | .133132 | .592521 |
+| Warm | Item CF | .001894 | .017645 | .010590 | .007215 | .986235 |
+| Warm | BPR | .000947 | .009233 | .005289 | .007060 | .987591 |
+| Warm | Hybrid | .002983 | .027983 | .018938 | .111521 | .747243 |
+| Cold | All five | .002142 | .021298 | .010800 | .000111 | .989030 |
+| All | Popularity | .002088 | .020745 | .010534 | .000122 | .989032 |
+| All | Content | .002170 | .021479 | .011191 | .133132 | .959095 |
+| All | Item CF | .002123 | .021022 | .010784 | .007215 | .988819 |
+| All | BPR | .002052 | .020387 | .010384 | .007060 | .988921 |
+| All | Hybrid | .002206 | .021803 | .011414 | .111521 | .970776 |
+
+Removing popularity, content, item CF or BPR individually while retaining
+the other weight ratios gave warm NDCG of .015764, .010405, .016724 and
+.018024 respectively. Removing popularity leaves cold lists empty. Content
+had the largest warm impact. BPR added a small gain under this configuration.
+
+Of 2,112 warm users, 2,027 had no target in the union, 22 lost all retrieved
+targets during ranking and 63 had a top-ten hit. Retrieval limits recall.
+The hybrid traded some content coverage for higher validation NDCG.
+The 25,863 cold users received identical lists, diluting the overall gain.
+These are selection-set results. Seeded cold accuracy and generalization
+remain unmeasured. The final test split was untouched.
+
+Single-request CPU median/p95 was 7.38/15.16 ms warm and 0.022/0.026 ms cold
+for the first 200 sorted users per segment, two PyTorch threads, models
+in memory, including retrieval and fusion.
 
 ## Source and review checklist
 

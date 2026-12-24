@@ -25,9 +25,11 @@ def evaluate(model, validation, k=10, observer=None):
     targets = validation.loc[validation.is_target].groupby("user_id").parent_asin.agg(set)
     metrics = {name: [] for name in ("warm", "cold", "all")}
     shown = {name: set() for name in metrics}
-    for user, relevant in targets.items():
+    users = targets.index.tolist()
+    batches = (model.recommend_many(users, k) if hasattr(model, "recommend_many")
+               else (model.recommend(u, k) for u in users))
+    for (user, relevant), results in zip(targets.items(), batches, strict=True):
         group = "warm" if user in model.users else "cold"
-        results = model.recommend(user, k)
         if observer is not None:
             observer(group, results)
         ids = [r["parent_asin"] for r in results]
