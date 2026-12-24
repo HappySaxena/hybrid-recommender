@@ -67,3 +67,13 @@ def test_custom_weights_with_no_active_bpr(engine):
     custom = Hybrid(*engine.models.values(), weights=weights)
     assert custom.recommend(None) == engine.recommend(None)
     assert custom.recommend(None, seeds=["a"]) == engine.recommend(None, seeds=["a"])
+
+
+def test_explanations_for_low_and_zero_scores():
+    lists = {"bpr": [row("a", -1), row("b", -2)]}
+    first, last = fuse(lists, EQUAL, "minmax", 2)
+    assert "top collaborative predictions" in first["explanations"][0]
+    assert last["score"] == 0
+    assert "zero scores" in last["explanations"][0]
+    fallback = fuse({"popularity": [row("c", 0)]}, EQUAL, "rrf", 1)
+    assert "no recorded likes" in fallback[0]["explanations"][0]

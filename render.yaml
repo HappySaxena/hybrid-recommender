@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: auradiscover
+    runtime: docker
+    plan: free
+    branch: master
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: API_DATABASE
+        value: /tmp/aura/sessions.sqlite3
+      - key: AURA_BUNDLE_URL
+        sync: false
+      - key: AURA_SHA256
+        sync: false

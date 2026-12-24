@@ -2,7 +2,6 @@
 import json
 from pathlib import Path
 
-from src.models import BPR, Content, ItemCF, Popularity
 from .fusion import SOURCES, fuse, validate
 
 
@@ -20,6 +19,7 @@ class Hybrid:
 
     @classmethod
     def load(cls, directory=Path("artifacts"), **config):
+        from src.models import BPR, Content, ItemCF, Popularity
         directory = Path(directory)
         if not config:
             config = json.loads((directory / "hybrid.json").read_text())["ranking"]
@@ -27,7 +27,7 @@ class Hybrid:
         return cls(*(model.load(directory / f"{name}.joblib")
                      for name, model in zip(SOURCES, classes)), **config)
 
-    def candidates(self, user_id, seeds=(), pool=None):
+    def candidates(self, user_id, seeds=(), pool=None, blocked=()):
         n = self.pool if pool is None else pool
         pop, content, cf, bpr = self.models.values()
         seen, ratings = pop._history(user_id)
@@ -35,6 +35,7 @@ class Hybrid:
         extra = {pop.index[p] for p in seeds if p in pop.index}
         for i in sorted(extra):
             likes.setdefault(i, 1.)
+        extra.update(pop.index[p] for p in blocked if p in pop.index)
         excluded = set(seen) | extra
         lists = {"popularity": pop._popular(excluded, n)}
         if any(content.features.indptr[i + 1] > content.features.indptr[i] for i in likes):
@@ -48,8 +49,8 @@ class Hybrid:
             del lists["popularity"]
         return lists
 
-    def recommend(self, user_id, k=10, seeds=()):
-        lists = self.candidates(user_id, seeds)
+    def recommend(self, user_id, k=10, seeds=(), blocked=()):
+        lists = self.candidates(user_id, seeds, blocked=blocked)
         weights = self.weights
         if not any(weights[s] and rows for s, rows in lists.items()):
             # A custom configuration can disable every available source.

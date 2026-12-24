@@ -52,6 +52,19 @@ def fuse(lists, weights, method, pool, k=10):
         for name in parts:
             parts[name] /= active
         item["score"] = sum(parts.values())
-        item["explanations"] = [REASONS[s] for s in parts if parts[s] > 0
-                                and (s != "popularity" or item["scores"][s] > 0)]
+        reasons = []
+        for source, contribution in parts.items():
+            if contribution <= 0:
+                continue
+            raw = item["scores"][source]
+            if source == "bpr" and raw <= 0:
+                reasons.append("Ranked among your top collaborative predictions.")
+            elif raw > 0:
+                reasons.append(REASONS[source])
+        if not reasons:
+            if item["score"] == 0:
+                reasons.append("Selected by product ID among tied zero scores.")
+            else:
+                reasons.append("Included by catalogue fallback with no recorded likes.")
+        item["explanations"] = reasons
     return sorted(merged.values(), key=lambda x: (-x["score"], x["parent_asin"]))[:max(k, 0)]
