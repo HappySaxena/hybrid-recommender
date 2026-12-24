@@ -1,14 +1,15 @@
 # Hybrid e-commerce recommender
 
 A personalized product recommendation portfolio using Amazon Reviews 2023,
-All_Beauty. Phase 1C prepares chronological partitions and evaluation targets.
+All_Beauty. Phase 2A compares popularity and sparse content recommendations.
 
 ## Progress
 
 - [x] 1A. Scaffold, source checks, download script and offline tests
 - [x] 1B. Download and explore reviews and metadata
 - [x] 1C. Prepare data and split globally by time
-- [ ] 2. Popularity, content, item-item collaborative filtering and BPR
+- [x] 2A. Popularity, TF-IDF content recommendations and preliminary validation
+- [ ] 2B. Item-item collaborative filtering and BPR
 - [ ] 3. Validation-tuned hybrid, cold starts and seen-item filtering
 - [ ] 4. Evaluation, warm/cold slices and experiments
 - [ ] 5. FastAPI backend
@@ -88,8 +89,8 @@ contains the full snapshot plus placeholders for unmatched reviewed parents
 (empty text, has_metadata=false). Duplicate normalized metadata keys stop the run.
 IDs retain case. Titles, descriptions and categories have HTML entities decoded,
 lists joined and whitespace normalized. All category lists were empty.
-This undated snapshot is for inspection only. No text or lifetime aggregates
-enter the splits. Historical use of text requires evidence of availability.
+No text or lifetime aggregates enter the splits. The Phase 2A content experiment
+uses an undated snapshot separately, with the historical limitation below.
 
 ### Global split and frozen history
 
@@ -137,6 +138,67 @@ is_target marks the first eligible positive for each unseen pair per window.
 Group by original user_id so unknown users remain distinct. Most targets require
 cold-start handling. Report outside-catalogue counts alongside future ranking
 metrics to make the evaluation scope clear. Reserve test for final evaluation.
+
+## Phase 2A models and validation
+
+After preprocessing, run from the project root.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m src.models
+```
+
+Open [the baseline notebook](notebooks/03_popularity_content_based.ipynb)
+with the project kernel. The command writes popularity.joblib, content.joblib
+and validation.csv under artifacts/. Keep these private because fitted models
+contain reviewer history. Load only trusted joblib files.
+
+Both classes in src/models accept `fit(train, catalogue, products)`,
+`recommend(user_id, k=10)`, `save(path)` and class method `load(path)`.
+Results contain parent_asin, score and title. Both rank the same 90,369
+training parents, exclude all reviewed products regardless of rating and
+break score ties by ascending parent ID.
+
+- Popularity counts distinct reviewers with at least one rating of four or more.
+- Content fits L2-normalized word TF-IDF with English stop words removed on
+  eligible titles, descriptions and categories. Missing fields become empty
+  strings. Category lists were empty here. Each distinct positive parent gets
+  weight equal to its highest training rating minus three. A normalized weighted
+  profile scores products by cosine similarity. Zero-score ties can fill short
+  lists. History, product vectors and the transposed term index are sparse.
+- Empty profiles and unknown users receive popularity counts as scores.
+  These counts have different units from cosine scores. For onboarding,
+  `recommend_from_seeds(product_ids, k=10)` equally weights distinct eligible
+  seeds and excludes them. Unknown seeds are ignored. `similar_products(product_id,
+  k=10)` returns only positive similarities, excludes the seed and raises
+  KeyError for an unknown product.
+
+**Metadata limitation.** Catalogue membership and reviewer histories are
+training-only. The text snapshot may include edits after the cutoff. Content
+results assume snapshot text was available then and cannot establish fully
+historical performance. Popularity uses titles only for display. Neither
+model uses lifetime ratings or counts.
+
+### Preliminary validation at K = 10
+
+Macro averages over users with at least one eligible unseen positive target.
+Precision divides hits by 10, recall divides by target count and binary NDCG
+discounts rank using log base two. Coverage is the union of displayed IDs
+divided by catalogue size. Warm means present in training, even without a
+positive rating. No validation seeds or test interactions were used.
+
+| Segment | Model | Users | Precision | Recall | NDCG | Coverage |
+|---|---|---:|---:|---:|---:|---:|
+| Warm | Popularity | 2,112 | 0.001420 | 0.013968 | 0.007278 | 0.0122% |
+| Warm | Content | 2,112 | 0.002509 | 0.023690 | 0.015974 | 13.3132% |
+| Cold | Both | 25,863 | 0.002142 | 0.021298 | 0.010800 | 0.0111% |
+| All | Popularity | 27,975 | 0.002088 | 0.020745 | 0.010534 | 0.0122% |
+| All | Content | 27,975 | 0.002170 | 0.021479 | 0.011191 | 13.3132% |
+
+Content reached 12,031 distinct parents versus 11 for popularity. Positive
+histories allow different rankings for warm users. Cold users receive identical
+lists and make up over 92% of evaluated users, limiting the overall gain.
 
 ## Source and review checklist
 
