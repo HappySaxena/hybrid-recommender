@@ -182,7 +182,7 @@ nav a.active:after {
   flex: none;
 }
 .hero {
-  background: #123c2c url(/hero.png) center 51% / cover;
+  background: #123c2c url(../public/hero.png) center 51% / cover;
   color: #fffdf3;
   min-height: clamp(390px, 32vw, 515px);
   border-radius: 24px;
@@ -281,7 +281,7 @@ nav a.active:after {
   white-space: nowrap;
 }
 .categories span {
-  background: url(/categories.png);
+  background: url(../public/categories.png);
   background-size: 300% 200%;
   width: clamp(52px, 4.8vw, 80px);
   aspect-ratio: 1;
@@ -997,3 +997,4 @@ th {
     background: linear-gradient(#103a2c 49%, transparent 61%);
   }
 }
+

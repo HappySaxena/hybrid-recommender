@@ -2,6 +2,7 @@
 import { createRoot } from "react-dom/client";
 import {
   BrowserRouter,
+  HashRouter,
   Routes,
   Route,
   Link,
@@ -46,6 +47,8 @@ import "@fontsource/cormorant-garamond/latin-500-italic.css";
 import "@fontsource/cormorant-garamond/latin-600.css";
 import "./style.css";
 
+const demo = import.meta.env.MODE === "pages";
+const Router = demo ? HashRouter : BrowserRouter;
 const Insights = lazy(() => import("./Insights"));
 const client = new QueryClient({
   defaultOptions: {
@@ -254,7 +257,11 @@ function Home({ profile }: { profile: () => void }) {
           items={feed.data?.items}
         />
       </div>
-      <Shelf title="Popular picks" items={top.data?.items} query={top} />
+      <Shelf
+        title={demo ? "Featured picks" : "Popular picks"}
+        items={top.data?.items}
+        query={top}
+      />
       {recent.length > 0 && <Shelf title="Recently viewed" items={recent} />}
     </>
   );
@@ -365,6 +372,12 @@ function App() {
       <div className={location.pathname === "/insights" ? "night" : ""}>
         <Header profile={profile} />
         <main className="wrap">
+          {demo && (
+            <div style={{ textAlign: "center", padding: 10 }}>
+              Interactive demo · Fictional products · Recommendations run in
+              your browser
+            </div>
+          )}
           <Routes>
             <Route path="/" element={<Home profile={profile} />} />
             <Route path="/catalogue" element={<Catalogue />} />
@@ -404,9 +417,9 @@ function App() {
 createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={client}>
     <MotionConfig reducedMotion="user">
-      <BrowserRouter>
+      <Router>
         <App />
-      </BrowserRouter>
+      </Router>
     </MotionConfig>
   </QueryClientProvider>,
 );

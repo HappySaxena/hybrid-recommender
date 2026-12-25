@@ -1,0 +1,34 @@
+name: Public demo
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['frontend/**', '.github/workflows/pages.yml']
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: pages
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npx tsc --noEmit
+          npx vite build --config vite.pages.ts --mode pages --outDir dist/pages
+          test ! -e dist/pages/data
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/dist/pages
+      - uses: actions/deploy-pages@v4
+        id: deploy
