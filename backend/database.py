@@ -13,12 +13,17 @@ class SessionFull(Exception):
     pass
 
 
+class CapacityReached(Exception):
+    pass
+
+
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
 class Store:
-    def __init__(self, path):
+    def __init__(self, path, *, bounded=False):
+        self.bounded = bounded
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.connection() as db:
@@ -40,15 +45,26 @@ class Store:
                 db.execute("PRAGMA foreign_keys=ON")
                 db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                 if token is not None and not db.execute(
-                        "SELECT 1 FROM sessions WHERE id=?", (digest(token),)).fetchone():
+                        "SELECT 1 FROM sessions WHERE id=? AND "
+                        "(? OR created > datetime('now', '-1 day'))",
+                        (digest(token), not self.bounded)).fetchone():
                     raise UnknownSession
                 yield db
         finally:
             db.close()
 
+    def cleanup(self):
+        if self.bounded:
+            with self.connection(write=True) as db:
+                db.execute("DELETE FROM preferences WHERE session IN "
+                           "(SELECT id FROM sessions WHERE created <= datetime('now','-1 day'))")
+                db.execute("DELETE FROM sessions WHERE created <= datetime('now','-1 day')")
+
     def create(self):
         token = secrets.token_urlsafe(32)
         with self.connection(write=True) as db:
+            if self.bounded and db.execute("SELECT count(*) FROM sessions").fetchone()[0] >= 2000:
+                raise CapacityReached
             db.execute("INSERT INTO sessions(id) VALUES (?)", (digest(token),))
         return token
 

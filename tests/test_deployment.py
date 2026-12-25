@@ -59,3 +59,51 @@ def test_spa_and_compact_recommendations(tmp_path, monkeypatch):
         rows = client.post("/api/recommendations", headers=headers, json={}).json()["items"]
         assert [r["product_id"] for r in rows] == ["b"]
         assert set(rows[0]["scores"]) == {"content", "item_cf"}
+        for _ in range(29):
+            assert client.post("/api/sessions").status_code == 201
+        assert client.post("/api/sessions").status_code == 429
+        assert client.get("/health").status_code == 200
+
+
+def test_expired_sessions(tmp_path):
+    from backend.database import Store, UnknownSession
+    store = Store(tmp_path / "sessions.db", bounded=True)
+    token = store.create()
+    with store.connection(write=True) as db:
+        db.execute("INSERT INTO preferences(session,product) SELECT id,'a' FROM sessions")
+        db.execute("UPDATE sessions SET created=datetime('now','-25 hours')")
+    with pytest.raises(UnknownSession):
+        store.preferences(token)
+    active = store.create()
+    store.cleanup()
+    assert store.preferences(active) == ([], set())
+    with store.connection() as db:
+        assert db.execute("SELECT count(*) FROM preferences").fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM sessions").fetchone()[0] == 1
+
+
+def test_private_export(tmp_path, monkeypatch):
+    from pathlib import Path
+    archive = Path("private/bundle.zip")
+    if not archive.exists():
+        pytest.skip("Private export unavailable")
+    unpack(archive, archive.with_suffix(".sha256").read_text().strip(), tmp_path)
+    monkeypatch.setenv("API_DATABASE", str(tmp_path / "sessions.db"))
+    static = tmp_path / "static"
+    static.mkdir()
+    with TestClient(application(tmp_path, static)) as client:
+        assert client.get("/health").json()["status"] == "ready"
+        assert client.get("/api/products?limit=1").json()["total"] > 10
+        token = client.post("/api/sessions").json()["session_id"]
+        headers = {"Authorization": "Bearer " + token}
+
+        def feed():
+            result = client.post("/api/recommendations", headers=headers, json={})
+            return [p["product_id"] for p in result.json()["items"]]
+
+        initial = feed()
+        client.post("/api/feedback", headers=headers,
+                    json={"product_id": initial[0], "action": "like"}).raise_for_status()
+        assert initial[0] not in feed()
+        client.post("/api/sessions/reset", headers=headers).raise_for_status()
+        assert feed() == initial

@@ -25,11 +25,14 @@ Check the [latest GitHub Actions run](https://github.com/HappySaxena/hybrid-reco
    Store only the final export in a private object store that you control.
    Do not publish raw reviews, historical user IDs, joblib files, SQLite state
    or tokens. Keep signed URLs out of logs and source control.
-3. Before connecting Render, add service-level abuse protection, review data
-   retention and confirm the free instance is available. Request throttling
-   at the application edge and session cleanup are outstanding. The local
-   demo limits bodies to 8 KiB and sessions to 500 distinct products each.
-   It has no global limit on session creation.
+3. Confirm free instance availability and review retention. The production
+   worker allows 600 API calls and 30 new sessions per rolling minute across
+   all visitors. At 2,000 stored sessions, creation returns 503. Sessions
+   expire 24 hours after creation. Cleanup runs at startup and every 15
+   minutes while running. Browser history can persist longer. Requests are
+   limited to 8 KiB and sessions to 500 distinct products. These shared
+   limits can be exhausted by one visitor. Review host-level filtering.
+   The local development API omits production quotas and expiry.
 4. Verify the current branch with `git status --short`. Keep notebook
    execution outputs local. Confirm that the Actions checks pass for the
    intended commit and the remote contains Dockerfile and render.yaml.

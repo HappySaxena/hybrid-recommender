@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from threading import Lock
 from time import perf_counter
 
+import anyio
 import numpy as np
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -11,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .config import Settings
-from .database import SessionFull, Store, UnknownSession
+from .database import CapacityReached, SessionFull, Store, UnknownSession
 from .routes import router
 from .service import Catalogue, load_models
 
@@ -63,15 +64,28 @@ class Limits:
         await self.app(scope, replay, send)
 
 
-def create_app(settings=None, loader=load_models, prefix=""):
+async def sweep(store):
+    while True:
+        await anyio.sleep(900)
+        await anyio.to_thread.run_sync(store.cleanup)
+
+
+def create_app(settings=None, loader=load_models, prefix="", *, bounded=False):
     settings = settings or Settings.from_env()
 
     @asynccontextmanager
     async def lifespan(app):
         app.state.catalogue = Catalogue(loader(settings))
-        app.state.store = Store(settings.database)
+        app.state.store = Store(settings.database, bounded=bounded)
         app.state.timings = Timings()
-        yield
+        async with anyio.create_task_group() as tasks:
+            if bounded:
+                app.state.store.cleanup()
+                tasks.start_soon(sweep, app.state.store)
+            try:
+                yield
+            finally:
+                tasks.cancel_scope.cancel()
 
     app = FastAPI(title="All Beauty Recommendations", lifespan=lifespan)
     app.include_router(router, prefix=prefix)
@@ -94,6 +108,10 @@ def create_app(settings=None, loader=load_models, prefix=""):
     @app.exception_handler(UnknownSession)
     async def unauthorized(request, error):
         return JSONResponse({"detail": "Invalid session"}, 401)
+
+    @app.exception_handler(CapacityReached)
+    async def capacity(request, error):
+        return JSONResponse({"detail": "Session capacity reached"}, 503)
 
     @app.exception_handler(SessionFull)
     async def full(request, error):

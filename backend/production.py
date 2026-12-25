@@ -2,9 +2,11 @@
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from collections import deque
+from time import monotonic
 
 import uvicorn
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .bundle import provision
@@ -14,7 +16,27 @@ from .routes import health
 
 
 def application(directory, static):
-    app = create_app(loader=lambda _: SessionEngine(directory), prefix="/api")
+    app = create_app(loader=lambda _: SessionEngine(directory), prefix="/api", bounded=True)
+    # Shared across the single ASGI worker. Never trust client-supplied IP headers.
+    requests, sessions = deque(), deque()
+
+    @app.middleware("http")
+    async def throttle(request, call_next):
+        path = request.url.path.rstrip("/")
+        if path.startswith("/api/"):
+            now = monotonic()
+            limits = [(requests, 600)]
+            if path == "/api/sessions" and request.method == "POST":
+                limits.append((sessions, 30))
+            for queue, limit in limits:
+                while queue and queue[0] <= now - 60:
+                    queue.popleft()
+                if len(queue) >= limit:
+                    return JSONResponse({"detail": "Try again later"}, 429,
+                                        headers={"Retry-After": "60"})
+                queue.append(now)
+        return await call_next(request)
+
     app.get("/health")(health)
     app.mount("/data", StaticFiles(directory=directory / "data"))
     # Return the SPA only for React routes. Unknown API paths remain JSON 404s.
