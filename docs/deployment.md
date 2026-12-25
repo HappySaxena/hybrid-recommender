@@ -1,7 +1,14 @@
 # Deployment handoff
 
+## Public demo
+
+[GitHub Pages](https://happysaxena.github.io/hybrid-recommender/) serves the React interface with a fictional catalogue and browser ranking. The offline evaluation applies only to the separate trained models. The Pages build disables public directory copying to exclude local data shards. It imports the two tracked design images through CSS.
+
+The Pages workflow publishes on frontend changes to master. Run `node frontend/check-pages.mjs` with frontend dependencies and Edge installed to verify the live feed, persistence, category navigation and insights. These checks passed on 25 December 2026.
+
+## Full application
+
 **Verified locally only.** The target is one free Render web service.
-No hosted resources, public artifact bucket, paid disk or database were created.
 The Blueprint passed local validation against the [Render JSON schema](https://render.com/schema/render.yaml.json).
 Check the [latest GitHub Actions run](https://github.com/HappySaxena/hybrid-recommender/actions/workflows/checks.yml) before release.
 

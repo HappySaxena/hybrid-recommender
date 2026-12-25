@@ -1,6 +1,8 @@
 # AuraDiscover — Personalized Product Discovery
 
-A beauty discovery app with an offline recommender lab. Search 90,369 products,
+**[Try the live demo](https://happysaxena.github.io/hybrid-recommender/)** · Explore 36 fictional products. Like an item to see category and collection matches move up. Preferences stay in your browser.
+
+The full local app includes an offline recommender lab. Search 90,369 products,
 give feedback and see which signals contributed to each recommendation.
 The Insights page compares five ranking strategies on a held-out time window.
 
@@ -196,6 +198,7 @@ npm.cmd test
 - [x] 5 · FastAPI and SQLite
 - [x] 6 · React product discovery and analytics
 - [x] 7 · CPU export, Docker verification, CI workflow and [Render handoff](docs/deployment.md)
-- [ ] Public deployment and live URL verification after authorization
+- [x] Publish and verify the fictional catalogue demo on GitHub Pages
+- [ ] Deploy the trained model and FastAPI on Render after data clearance and hosting setup
 
 Dataset credit: Hou et al. (2024), [Bridging Language and Items for Retrieval and Recommendation](https://arxiv.org/abs/2403.03952).
