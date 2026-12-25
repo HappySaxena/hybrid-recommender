@@ -193,6 +193,10 @@ Starlette deprecation warning for HTTPX. The image does not use that client.
    AURA_GITHUB_TOKEN in Render and rotate before expiry. Set AURA_BUNDLE_URL
    to the numeric asset API URL returned by GitHub for bundle.zip, and
    AURA_SHA256 to the matching local private/bundle.sha256 value. The
+   current private release asset URL is
+   `https://api.github.com/repos/HappySaxena/auradiscover-models/releases/assets/938836794`.
+   The 22,259,192 byte upload and authenticated download both matched
+   SHA-256 `93bc23c45320aa5b811fefaf17cc7af2338ff6463a2feb8f8f757ba1d359b9e1`.
    [Blueprint reference](https://render.com/docs/blueprint-spec) documents
    sync-disabled variables. Update them in the service environment for future
    releases. Check the proposed resource cost. **Stop for approval if any

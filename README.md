@@ -201,6 +201,7 @@ npm.cmd test
 - [x] Publish and verify the fictional catalogue demo on GitHub Pages
 - [x] Test the real private export through FastAPI locally and add production session limits
 - [x] Support authenticated private GitHub Release downloads on Render
+- [x] Upload and verify the authorized model archive in a private release
 - [ ] Deploy the trained model and FastAPI on Render after data clearance and hosting setup
 
 Dataset credit: Hou et al. (2024), [Bridging Language and Items for Retrieval and Recommendation](https://arxiv.org/abs/2403.03952).
