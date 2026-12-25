@@ -24,6 +24,15 @@ def test_private_release_redirect():
         asset_request("https://example.org/archive", "dummy")
 
 
+def test_private_release_missing_token(tmp_path, monkeypatch):
+    from backend.bundle import ASSETS, provision
+    monkeypatch.setenv("AURA_BUNDLE_URL", ASSETS + "938836794")
+    monkeypatch.setenv("AURA_SHA256", "0" * 64)
+    monkeypatch.delenv("AURA_GITHUB_TOKEN", raising=False)
+    with pytest.raises(RuntimeError, match="GitHub token missing"):
+        provision(tmp_path)
+
+
 def fixture_archive(path, version=VERSION, bad=False):
     data = b"{}"
     checks = dict.fromkeys(FILES, hashlib.sha256(data).hexdigest())

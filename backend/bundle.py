@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import urllib.request
+import urllib.error
 import zipfile
 
 VERSION = 1
@@ -69,16 +70,25 @@ def provision(directory):
     if not url.startswith("https://"):
         raise ValueError("Use a private HTTPS object URL")
     archive = directory / "download.zip"
+    token = os.getenv("AURA_GITHUB_TOKEN")
+    if url.startswith(ASSETS) and not token:
+        raise RuntimeError("Private artifact download failed: GitHub token missing")
     try:
         # Do not put the signed URL into logs, even on failure.
         client = urllib.request.build_opener(SecureRedirect)
-        request = asset_request(url, os.getenv("AURA_GITHUB_TOKEN"))
+        request = asset_request(url, token)
         with client.open(request, timeout=45) as response, archive.open("wb") as out:
             while chunk := response.read(256 * 1024):
                 if out.tell() + len(chunk) > 96_000_000:
                     raise ValueError
                 out.write(chunk)
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"Private artifact download failed: HTTP {error.code}") from None
+    except urllib.error.URLError:
+        raise RuntimeError("Private artifact download failed: network error") from None
+    except TimeoutError:
+        raise RuntimeError("Private artifact download failed: timeout") from None
     except Exception:
-        raise RuntimeError("Private artifact download failed") from None
+        raise RuntimeError("Private artifact download failed: invalid response or configuration") from None
     unpack(archive, expected, directory)
     archive.unlink()
