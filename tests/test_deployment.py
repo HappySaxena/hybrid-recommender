@@ -10,6 +10,20 @@ from backend.bundle import FILES, VERSION, digest, unpack
 from backend.production import application
 
 
+def test_private_release_redirect():
+    from backend.bundle import ASSETS, SecureRedirect, asset_request
+    request = asset_request(ASSETS + "123", "dummy")
+    assert request.get_header("Authorization") == "Bearer dummy"
+    assert request.get_header("Accept") == "application/octet-stream"
+    redirect = SecureRedirect().redirect_request
+    target = redirect(request, None, 302, "", {}, "https://storage.example/archive")
+    assert not target.has_header("Authorization")
+    with pytest.raises(ValueError):
+        redirect(request, None, 302, "", {}, "http://storage.example/archive")
+    with pytest.raises(ValueError):
+        asset_request("https://example.org/archive", "dummy")
+
+
 def fixture_archive(path, version=VERSION, bad=False):
     data = b"{}"
     checks = dict.fromkeys(FILES, hashlib.sha256(data).hexdigest())

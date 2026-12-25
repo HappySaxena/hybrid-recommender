@@ -39,6 +39,27 @@ def unpack(path, expected, target):
                 raise ValueError(f"Invalid checksum for {name}")
 
 
+ASSETS = "https://api.github.com/repos/HappySaxena/auradiscover-models/releases/assets/"
+
+
+class SecureRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise ValueError("Insecure download redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def asset_request(url, token):
+    if not token:
+        return url
+    if not url.startswith(ASSETS) or not url[len(ASSETS):].isdigit():
+        raise ValueError("Expected a GitHub release asset API URL")
+    request = urllib.request.Request(url, headers={"Accept": "application/octet-stream"})
+    # Signed storage redirects must never receive the repository credential.
+    request.add_unredirected_header("Authorization", "Bearer " + token)
+    return request
+
+
 def provision(directory):
     expected = os.environ["AURA_SHA256"]
     url = os.getenv("AURA_BUNDLE_URL")
@@ -50,8 +71,9 @@ def provision(directory):
     archive = directory / "download.zip"
     try:
         # Do not put the signed URL into logs, even on failure.
-        client = urllib.request.build_opener(urllib.request.HTTPRedirectHandler)
-        with client.open(url, timeout=45) as response, archive.open("wb") as out:
+        client = urllib.request.build_opener(SecureRedirect)
+        request = asset_request(url, os.getenv("AURA_GITHUB_TOKEN"))
+        with client.open(request, timeout=45) as response, archive.open("wb") as out:
             while chunk := response.read(256 * 1024):
                 if out.tell() + len(chunk) > 96_000_000:
                     raise ValueError

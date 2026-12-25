@@ -15,5 +15,7 @@ services:
         value: /tmp/aura/sessions.sqlite3
       - key: AURA_BUNDLE_URL
         sync: false
+      - key: AURA_GITHUB_TOKEN
+        sync: false
       - key: AURA_SHA256
         sync: false

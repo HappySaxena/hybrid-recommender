@@ -188,7 +188,11 @@ Starlette deprecation warning for HTTPX. The image does not use that client.
 3. Choose a Blueprint name, branch **master** and root **render.yaml**.
    Review the [Blueprint](../render.yaml). It specifies one Docker web service,
    a free plan, /health and manual code deploys. No database or disk is declared.
-4. Supply AURA_BUNDLE_URL and AURA_SHA256 when prompted. The
+4. For private GitHub Releases, use a fine-grained token scoped only to
+   HappySaxena/auradiscover-models with Contents read-only. Store it as
+   AURA_GITHUB_TOKEN in Render and rotate before expiry. Set AURA_BUNDLE_URL
+   to the numeric asset API URL returned by GitHub for bundle.zip, and
+   AURA_SHA256 to the matching local private/bundle.sha256 value. The
    [Blueprint reference](https://render.com/docs/blueprint-spec) documents
    sync-disabled variables. Update them in the service environment for future
    releases. Check the proposed resource cost. **Stop for approval if any
